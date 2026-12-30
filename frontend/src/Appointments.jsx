@@ -71,7 +71,7 @@ export default function Appointments({ api, List, role }) {
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <List key={version} title="Appointments" path="/appointments" empty="No appointments yet." render={(a) => (
         <>
-          <span>{a.patientName}: {a.slotStart ? when(a.slotStart) : `walk-in token ${a.tokenNo}`} ({a.status}, <strong>{label(a)}</strong>)</span>
+          <span>{a.patientName}: {a.slotStart ? when(a.slotStart) : `walk-in token ${a.tokenNumber}`} ({a.status}, <strong>{label(a)}</strong>)</span>
           <span className="flex gap-2">
             {role === 'patient' && a.status === 'held' && <button onClick={() => pay(a._id)}>{mode === 'mock' ? 'Pay (simulated)' : 'Pay'}</button>}
             {desk && ['refund_pending', 'refund_failed'].includes(a.paymentStatus) && <button onClick={() => run(`/appointments/${a._id}/refund-retry`, 'POST')}>Retry refund</button>}

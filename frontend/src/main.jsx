@@ -39,6 +39,8 @@ function List({ title, path, render, empty }) {
 
 import Appointments from './Appointments.jsx'
 
+import Queue from './Queue.jsx'
+
 function Dashboard({ me, onLogout }) {
   const { role, name } = me.user
   const doctorRow = (d, reload, setError) => (
@@ -60,6 +62,7 @@ function Dashboard({ me, onLogout }) {
         </div>
         <button onClick={onLogout}>Sign out</button>
       </header>
+      <Queue api={api} role={role} />
       <Appointments api={api} List={List} role={role} />
       <List title="Doctors" path="/doctors" render={doctorRow} empty="No doctors yet." />
       {role === 'clinic_owner' && (

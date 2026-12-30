@@ -7,6 +7,8 @@ import validator from 'validator'
 import mongoose from 'mongoose'
 import { config } from './config.js'
 import { Clinic, User, Doctor, AuditLog } from './models.js'
+import { publish, closeUser, mountQueue } from './queue.js'
+import { mountAnalytics } from './analytics.js'
 import { webhook, mountPayments } from './payments.js'
 import { mountAppointments } from './appointments.js'
 import { HttpError, signIn, signOut, requireAuth, requireRole, requireTenant } from './auth.js'
@@ -94,6 +96,11 @@ app.post('/api/auth/logout', (req, res) => { signOut(res); res.status(204).end()
 const api = express.Router()
 api.use(requireAuth, requireTenant)
 const owner = requireRole('clinic_owner')
+// Every successful write tells this clinic's screens to refetch
+api.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => res.statusCode < 300 && publish(req.clinicId))
+  next()
+})
 
 api.get('/me', async (req, res) => {
   const clinic = await Clinic.findById(req.clinicId)
@@ -150,6 +157,7 @@ api.patch('/staff/:id/deactivate', owner, async (req, res) => {
   const user = await User.findOneAndUpdate({ ...filter, active: true }, { active: false }, { returnDocument: 'after' })
   if (user) {
     await Doctor.updateOne({ userId: user._id, clinicId: req.clinicId }, { available: false })
+    closeUser(user._id)
     await audit(req, 'user.deactivated', user._id, { role: user.role })
   } else if (!(await User.exists(filter))) {
     throw new HttpError(404, 'Staff member not found')
@@ -163,6 +171,8 @@ api.get('/audit', owner, async (req, res) => {
 
 mountAppointments(api, { paginate, audit, str })
 mountPayments(api, { audit })
+mountQueue(api, { audit, str })
+mountAnalytics(api)
 
 app.use('/api', api)
 app.use((req, res) => res.status(404).json({ message: 'Not found' }))

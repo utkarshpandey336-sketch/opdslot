@@ -61,7 +61,7 @@ const appt = new Schema({
   paymentStatus: { type: String, enum: ['unpaid', 'paid', 'refund_pending', 'refunded', 'refund_failed'], default: 'unpaid' },
   visit: { type: String, enum: ['none', 'waiting', 'in_consultation', 'done'], default: 'none' },
   queueDay: String,
-  tokenNo: Number,
+  tokenNumber: Number,
   requestId: { type: String, maxlength: 64 },
   holdNo: Number,
   razorpayOrderId: String,
@@ -70,6 +70,10 @@ const appt = new Schema({
   failedRefundIds: { type: [String], default: undefined },
   refundAttempt: { type: Number, default: 0 },
   paidAt: Date,
+  slotEnd: Date,
+  checkedInAt: Date,
+  calledAt: Date,
+  completedAt: Date,
   refundedAt: Date
 }, opts)
 appt.index({ clinicId: 1, patientId: 1, holdNo: 1 },
@@ -82,7 +86,10 @@ appt.index({ clinicId: 1, doctorId: 1, slotStart: 1 },
 appt.index({ clinicId: 1, requestId: 1 }, { unique: true, partialFilterExpression: { requestId: { $type: 'string' } } })
 appt.index({ clinicId: 1, patientId: 1, createdAt: -1 })
 appt.index({ clinicId: 1, createdAt: -1 })
-appt.index({ clinicId: 1, doctorId: 1, queueDay: 1, visit: 1, tokenNo: 1 })
+appt.index({ clinicId: 1, doctorId: 1, queueDay: 1, visit: 1, tokenNumber: 1 })
+appt.index({ clinicId: 1, doctorId: 1, queueDay: 1, tokenNumber: 1 }, { unique: true, partialFilterExpression: { tokenNumber: { $type: 'number' } } })
+appt.index({ clinicId: 1, doctorId: 1, queueDay: 1 }, { unique: true, partialFilterExpression: { visit: 'in_consultation' } })
+appt.index({ clinicId: 1, queueDay: 1 })
 export const Appointment = model('Appointment', appt)
 
 const counter = new Schema({ clinicId: ref('Clinic'), doctorId: ref('Doctor'), queueDay: String, seq: Number })
@@ -97,4 +104,8 @@ export const WebhookEvent = model('WebhookEvent', new Schema({
   processedAt: Date
 }, opts))
 
-export const initIndexes = () => Promise.all([Clinic, User, Doctor, AuditLog, Appointment, Counter, WebhookEvent].map((m) => m.init()))
+const queueState = new Schema({ clinicId: ref('Clinic'), doctorId: ref('Doctor'), queueDay: String, delayMinutes: { type: Number, default: 0 }, requestIds: [String] })
+queueState.index({ clinicId: 1, doctorId: 1, queueDay: 1 }, { unique: true })
+export const QueueState = model('QueueState', queueState)
+
+export const initIndexes = () => Promise.all([Clinic, User, Doctor, AuditLog, Appointment, Counter, WebhookEvent, QueueState].map((m) => m.init()))

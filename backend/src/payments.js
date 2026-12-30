@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { publish } from './queue.js'
 import { config } from './config.js'
 import { Appointment, AuditLog, WebhookEvent } from './models.js'
 import { HttpError, requireRole } from './auth.js'
@@ -87,6 +88,7 @@ async function handle(raw, signature, eventId) {
   if (event.event === 'payment.captured') a = await captured(event.payload.payment.entity)
   if (['refund.processed', 'refund.failed'].includes(event.event)) a = await refundEvent(event.event, event.payload.refund.entity)
   await WebhookEvent.updateOne({ _id: record._id }, { processedAt: new Date(), clinicId: a?.clinicId, appointmentId: a?._id })
+  if (a) publish(a.clinicId)
 }
 
 export async function webhook(req, res) {

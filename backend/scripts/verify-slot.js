@@ -69,7 +69,7 @@ try {
   const twins = await Promise.all([walk(same), walk(same)])
   check('walk-in double submit creates one', [twins.map((r) => r.status).sort(), new Set(twins.map((r) => r.body._id)).size], [[200, 201], 1])
   const next = await walk(randomUUID())
-  check('second walk-in gets the next token (no gap)', [next.status, next.body.tokenNo], [201, twins[0].body.tokenNo + 1])
+  check('second walk-in gets the next token (no gap)', [next.status, next.body.tokenNumber], [201, twins[0].body.tokenNumber + 1])
   check('walk-in audited once', await logs('walkin.created', twins[0].body._id), 1)
   check('booking.created audited', await logs('booking.created', first._id), 1)
 

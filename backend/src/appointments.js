@@ -1,19 +1,11 @@
-import { Clinic, Doctor, Appointment, Counter, AuditLog } from './models.js'
+import { once, nextToken } from './queue.js'
+import { Clinic, Doctor, Appointment, AuditLog } from './models.js'
 import { HttpError, requireRole } from './auth.js'
 import { requestRefund } from './payments.js'
 import { localParts, toMinutes, zonedDate } from './time.js'
 
 const HOLD_MS = 10 * 60000
 const desk = requireRole('clinic_owner', 'receptionist')
-const inflight = new Map()
-// One instance only: serialises identical walk-in submits so none burns a token
-async function once(key, fn) {
-  while (inflight.has(key)) await inflight.get(key).catch(() => {})
-  const run = fn()
-  inflight.set(key, run)
-  try { return await run } finally { inflight.delete(key) }
-}
-
 export function mountAppointments(api, { paginate, audit, str }) {
   async function bookableDoctor(req, id) {
     const doctor = await Doctor.findOne({ _id: id, clinicId: req.clinicId })
@@ -60,7 +52,8 @@ export function mountAppointments(api, { paginate, audit, str }) {
     }
     const taken = await Appointment.find({
       clinicId: req.clinicId, doctorId: doctor._id, slotStart: { $in: all },
-      $or: [{ status: 'confirmed' }, { status: 'held', holdExpiresAt: { $gt: new Date() } }]
+      $or: [{ status: 'confirmed' }, { slotEnd: new Date(slotStart.getTime() + doctor.slotMinutes * 60000),
+        status: 'held', holdExpiresAt: { $gt: new Date() } }]
     }).select('slotStart')
     const busy = new Set(taken.map((a) => a.slotStart.getTime()))
     res.json({ slots: all.filter((s) => s > new Date() && !busy.has(s.getTime())) })
@@ -113,10 +106,8 @@ export function mountAppointments(api, { paginate, audit, str }) {
       if (earlier) return { status: 200, doc: earlier }
       const { doctor, timezone } = await bookableDoctor(req, want.doctorId)
       const queueDay = localParts(new Date(), timezone).day
-      const counter = await Counter.findOneAndUpdate(
-        { clinicId: req.clinicId, doctorId: doctor._id, queueDay },
-        { $inc: { seq: 1 } }, { upsert: true, returnDocument: 'after' })
-      return insert(req, { ...want, patientName, queueDay, tokenNo: counter.seq, status: 'confirmed', visit: 'waiting', amountPaise: doctor.feePaise })
+      const tokenNumber = await nextToken(req.clinicId, doctor._id, queueDay)
+      return insert(req, { ...want, patientName, queueDay, tokenNumber, status: 'confirmed', visit: 'waiting', checkedInAt: new Date(), amountPaise: doctor.feePaise })
     })
     if (status === 201) await audit(req, 'walkin.created', doc._id)
     res.status(status).json(doc)
