@@ -15,7 +15,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-before-production}
       CLIENT_ORIGIN: http://localhost:5173
       DEMO_MODE: "true"
-      PAYMENTS_MODE: mock
+      PAYMENTS_MODE: ${PAYMENTS_MODE:-mock}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
     depends_on:
       mongo: { condition: service_healthy }
     healthcheck:

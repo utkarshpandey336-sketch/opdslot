@@ -1,5 +1,6 @@
 import { Clinic, Doctor, Appointment, Counter, AuditLog } from './models.js'
 import { HttpError, requireRole } from './auth.js'
+import { requestRefund } from './payments.js'
 import { localParts, toMinutes, zonedDate } from './time.js'
 
 const HOLD_MS = 10 * 60000
@@ -41,9 +42,10 @@ export function mountAppointments(api, { paginate, audit, str }) {
       return { status: 201, doc: await Appointment.create({ ...data, clinicId: req.clinicId, createdBy: req.user._id }) }
     } catch (error) {
       if (error.code !== 11000) throw error
+      const earlierTwin = await replay(req, data)
+      if (earlierTwin) return { status: 200, doc: earlierTwin }
+      if (error.keyPattern?.holdNo) return null
       // A parallel twin can trip the slot index first, so look up requestId before judging
-      const doc = await replay(req, data)
-      if (doc) return { status: 200, doc }
       throw new HttpError(409, error.keyPattern?.slotStart ? 'That slot is already booked' : 'Duplicate request')
     }
   }
@@ -79,16 +81,24 @@ export function mountAppointments(api, { paginate, audit, str }) {
     if (slotStart <= new Date() || slotStart.getTime() % 60000 || !onGrid(doctor, minutes)) {
       throw new HttpError(400, 'Not a bookable slot')
     }
-    const expired = await Appointment.findOneAndUpdate(
-      { clinicId: req.clinicId, doctorId, slotStart, status: 'held', holdExpiresAt: { $lte: new Date() } },
-      { status: 'expired' })
-    if (expired) {
-      await AuditLog.create({ clinicId: req.clinicId, role: 'system', action: 'booking.expired', targetId: expired._id, meta: { triggeredBy: req.user._id } })
+    // Free this slot, then every stale hold of the caller. Each real expiry is logged once.
+    for (const stale of [{ doctorId, slotStart }, { patientId: req.user._id }]) {
+      let expired
+      while ((expired = await Appointment.findOneAndUpdate(
+        { clinicId: req.clinicId, ...stale, status: 'held', holdExpiresAt: { $lte: new Date() } }, { status: 'expired' }))) {
+        await AuditLog.create({ clinicId: req.clinicId, role: 'system', action: 'booking.expired', targetId: expired._id, meta: { triggeredBy: req.user._id } })
+      }
     }
-    const { status, doc } = await insert(req, {
-      ...want, patientId: req.user._id, patientName: req.user.name, queueDay: day,
-      status: 'held', holdExpiresAt: new Date(Date.now() + HOLD_MS), amountPaise: doctor.feePaise
-    })
+    let result
+    for (const holdNo of [1, 2]) {
+      result = await insert(req, {
+        ...want, holdNo, patientId: req.user._id, patientName: req.user.name, queueDay: day,
+        status: 'held', holdExpiresAt: new Date(Date.now() + HOLD_MS), amountPaise: doctor.feePaise
+      })
+      if (result) break
+    }
+    if (!result) throw new HttpError(409, 'You already have 2 unpaid holds')
+    const { status, doc } = result
     if (status === 201) await audit(req, 'booking.created', doc._id)
     res.status(status).json(doc)
   })
@@ -129,8 +139,14 @@ export function mountAppointments(api, { paginate, audit, str }) {
     if (req.user.role === 'patient') scope.patientId = req.user._id
     const doc = await Appointment.findOneAndUpdate(
       { ...scope, status: { $in: ['held', 'confirmed'] }, visit: { $nin: ['in_consultation', 'done'] } },
-      { status: 'cancelled', cancelledAt: new Date() }, { returnDocument: 'after' })
-    if (doc) { await audit(req, 'booking.cancelled', doc._id); return res.json(doc) }
+      [{ $set: { status: 'cancelled', cancelledAt: '$$NOW', paymentStatus: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, 'refund_pending', '$paymentStatus'] } } }],
+      { returnDocument: 'after', updatePipeline: true })
+    if (doc) {
+      await audit(req, 'booking.cancelled', doc._id)
+      // On failure it stays refund_pending, and the desk can retry
+      await requestRefund(doc).catch((e) => console.error('Refund request failed:', e.message))
+      return res.json(await Appointment.findById(doc._id))
+    }
     const found = await Appointment.findOne(scope)
     if (!found) throw new HttpError(404, 'Appointment not found')
     if (found.status !== 'cancelled') throw new HttpError(409, 'This appointment can no longer be cancelled')

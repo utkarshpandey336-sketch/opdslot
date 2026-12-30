@@ -6,7 +6,8 @@
     "start": "node src/server.js",
     "seed": "node src/seed.js",
     "verify:tenant": "node scripts/verify-tenant.js",
-    "verify:slot": "node scripts/verify-slot.js"
+    "verify:slot": "node scripts/verify-slot.js",
+    "verify:payment": "node scripts/verify-payment.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

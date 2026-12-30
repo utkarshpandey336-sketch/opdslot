@@ -62,8 +62,21 @@ const appt = new Schema({
   visit: { type: String, enum: ['none', 'waiting', 'in_consultation', 'done'], default: 'none' },
   queueDay: String,
   tokenNo: Number,
-  requestId: { type: String, maxlength: 64 }
+  requestId: { type: String, maxlength: 64 },
+  holdNo: Number,
+  razorpayOrderId: String,
+  razorpayPaymentId: String,
+  refundId: String,
+  failedRefundIds: { type: [String], default: undefined },
+  refundAttempt: { type: Number, default: 0 },
+  paidAt: Date,
+  refundedAt: Date
 }, opts)
+appt.index({ clinicId: 1, patientId: 1, holdNo: 1 },
+  { unique: true, partialFilterExpression: { status: 'held', patientId: { $type: 'objectId' }, holdNo: { $type: 'number' } } })
+for (const field of ['razorpayOrderId', 'razorpayPaymentId']) {
+  appt.index({ [field]: 1 }, { unique: true, partialFilterExpression: { [field]: { $type: 'string' } } })
+}
 appt.index({ clinicId: 1, doctorId: 1, slotStart: 1 },
   { unique: true, partialFilterExpression: { status: { $in: ['held', 'confirmed'] }, slotStart: { $type: 'date' } } })
 appt.index({ clinicId: 1, requestId: 1 }, { unique: true, partialFilterExpression: { requestId: { $type: 'string' } } })
@@ -76,4 +89,12 @@ const counter = new Schema({ clinicId: ref('Clinic'), doctorId: ref('Doctor'), q
 counter.index({ clinicId: 1, doctorId: 1, queueDay: 1 }, { unique: true })
 export const Counter = model('Counter', counter)
 
-export const initIndexes = () => Promise.all([Clinic, User, Doctor, AuditLog, Appointment, Counter].map((m) => m.init()))
+export const WebhookEvent = model('WebhookEvent', new Schema({
+  eventId: { type: String, required: true, unique: true },
+  type: String,
+  clinicId: Schema.Types.ObjectId,
+  appointmentId: Schema.Types.ObjectId,
+  processedAt: Date
+}, opts))
+
+export const initIndexes = () => Promise.all([Clinic, User, Doctor, AuditLog, Appointment, Counter, WebhookEvent].map((m) => m.init()))

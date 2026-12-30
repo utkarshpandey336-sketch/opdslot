@@ -10,6 +10,8 @@ export default function Appointments({ api, List, role }) {
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
   const ids = useRef({})
+  const [mode, setMode] = useState()
+  useEffect(() => { api('/config').then((c) => setMode(c.payments)) }, [api])
   const desk = role === 'clinic_owner' || role === 'receptionist'
   const idFor = (key) => (ids.current[key] ??= crypto.randomUUID())
   useEffect(() => { api('/doctors?limit=50').then((d) => setDoctors(d.items)) }, [api])
@@ -22,6 +24,23 @@ export default function Appointments({ api, List, role }) {
     try { await api(path, method, body) } catch (e) { setError(e.message); return false } finally { setVersion((v) => v + 1) }
     return true
   }
+  const pay = async (id) => {
+    setError('')
+    try {
+      const order = await api(`/appointments/${id}/order`, 'POST')
+      if (order.mode === 'mock') await api(`/appointments/${id}/mock-pay`, 'POST')
+      else {
+        if (!window.Razorpay) await new Promise((resolve, reject) => {
+          document.head.append(Object.assign(document.createElement('script'), { src: 'https://checkout.razorpay.com/v1/checkout.js', onload: resolve, onerror: () => reject(new Error('Could not load Razorpay')) }))
+        })
+        new window.Razorpay({ key: order.keyId, order_id: order.orderId, amount: order.amount, currency: order.currency, name: 'OPDSlot',
+          handler: () => { setError('Payment received. Waiting for confirmation.'); setTimeout(() => setVersion((v) => v + 1), 4000) } }).open()
+      }
+    } catch (e) { setError(e.message) }
+    setVersion((v) => v + 1)
+  }
+  const label = (a) => a.paymentStatus === 'paid' ? 'Paid online, do not collect cash'
+    : a.status === 'confirmed' && a.paymentStatus === 'unpaid' ? 'collect at desk' : a.paymentStatus.replace('_', ' ')
   const walkIn = async (e) => {
     e.preventDefault()
     const form = e.target
@@ -52,8 +71,11 @@ export default function Appointments({ api, List, role }) {
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <List key={version} title="Appointments" path="/appointments" empty="No appointments yet." render={(a) => (
         <>
-          <span>{a.patientName}: {a.slotStart ? when(a.slotStart) : `walk-in token ${a.tokenNo}`} ({a.status}, {a.paymentStatus})</span>
+          <span>{a.patientName}: {a.slotStart ? when(a.slotStart) : `walk-in token ${a.tokenNo}`} ({a.status}, <strong>{label(a)}</strong>)</span>
           <span className="flex gap-2">
+            {role === 'patient' && a.status === 'held' && <button onClick={() => pay(a._id)}>{mode === 'mock' ? 'Pay (simulated)' : 'Pay'}</button>}
+            {desk && ['refund_pending', 'refund_failed'].includes(a.paymentStatus) && <button onClick={() => run(`/appointments/${a._id}/refund-retry`, 'POST')}>Retry refund</button>}
+            {desk && mode === 'mock' && a.paymentStatus === 'refund_pending' && <button onClick={() => run(`/appointments/${a._id}/mock-refund`, 'POST')}>Simulate refund</button>}
             {desk && a.status === 'held' && <button onClick={() => run(`/appointments/${a._id}/confirm`, 'PATCH')}>Confirm (pay at desk)</button>}
             {role !== 'doctor' && ['held', 'confirmed'].includes(a.status) && <button onClick={() => run(`/appointments/${a._id}/cancel`, 'PATCH')}>Cancel</button>}
           </span>

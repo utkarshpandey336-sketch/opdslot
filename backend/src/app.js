@@ -7,13 +7,14 @@ import validator from 'validator'
 import mongoose from 'mongoose'
 import { config } from './config.js'
 import { Clinic, User, Doctor, AuditLog } from './models.js'
+import { webhook, mountPayments } from './payments.js'
 import { mountAppointments } from './appointments.js'
 import { HttpError, signIn, signOut, requireAuth, requireRole, requireTenant } from './auth.js'
 
 export const app = express()
 if (config.prod) app.set('trust proxy', 1)
 app.use(cors({ origin: config.origin, credentials: true }))
-// Phase 3 mounts the Razorpay webhook here, with express.raw, before express.json
+app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), webhook)
 app.use(express.json({ limit: '20kb' }))
 app.use(cookieParser())
 app.use((req, res, next) => {
@@ -53,7 +54,7 @@ async function paginate(req, model, filter, sort = { createdAt: -1, _id: -1 }, p
 }
 
 app.get('/api/health', (req, res) => res.json({ ok: true }))
-app.get('/api/config', (req, res) => res.json({ demo: config.demo }))
+app.get('/api/config', (req, res) => res.json({ demo: config.demo, payments: config.paymentsMode }))
 
 app.post('/api/auth/register', limit, async (req, res) => {
   const body = req.body ?? {}
@@ -161,6 +162,7 @@ api.get('/audit', owner, async (req, res) => {
 })
 
 mountAppointments(api, { paginate, audit, str })
+mountPayments(api, { audit })
 
 app.use('/api', api)
 app.use((req, res) => res.status(404).json({ message: 'Not found' }))
