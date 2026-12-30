@@ -1,0 +1,79 @@
+import mongoose from 'mongoose'
+const { Schema, model } = mongoose
+const ref = (name) => ({ type: Schema.Types.ObjectId, ref: name, required: true })
+const text = { type: String, required: true, trim: true }
+const opts = { timestamps: true }
+
+export const ROLES = ['clinic_owner', 'receptionist', 'doctor', 'patient']
+
+export const Clinic = model('Clinic', new Schema({
+  name: text,
+  slug: { ...text, lowercase: true, unique: true },
+  timezone: { type: String, default: 'Asia/Kolkata' }
+}, opts))
+
+const user = new Schema({
+  clinicId: ref('Clinic'),
+  name: text,
+  email: { ...text, lowercase: true, unique: true },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ROLES, required: true },
+  active: { type: Boolean, default: true }
+}, opts)
+user.index({ clinicId: 1, role: 1 })
+export const User = model('User', user)
+
+const doctor = new Schema({
+  clinicId: ref('Clinic'),
+  userId: { ...ref('User'), unique: true },
+  speciality: text,
+  feePaise: { type: Number, required: true, min: 0, validate: Number.isInteger },
+  slotMinutes: { type: Number, default: 15, min: 5 },
+  available: { type: Boolean, default: true },
+  workingHours: { start: { type: String, default: '09:00' }, end: { type: String, default: '17:00' } }
+}, opts)
+doctor.index({ clinicId: 1 })
+export const Doctor = model('Doctor', doctor)
+
+const audit = new Schema({
+  clinicId: ref('Clinic'),
+  actorId: { type: Schema.Types.ObjectId, ref: 'User' },
+  role: String,
+  action: String,
+  targetId: Schema.Types.ObjectId,
+  meta: Object
+}, { timestamps: { createdAt: true, updatedAt: false } })
+audit.index({ clinicId: 1, createdAt: -1 })
+export const AuditLog = model('AuditLog', audit)
+
+const appt = new Schema({
+  clinicId: ref('Clinic'),
+  doctorId: ref('Doctor'),
+  createdBy: ref('User'),
+  patientId: { type: Schema.Types.ObjectId, ref: 'User' },
+  patientName: { ...text, maxlength: 80 },
+  type: { type: String, enum: ['scheduled', 'walk_in'], required: true },
+  slotStart: Date,
+  status: { type: String, enum: ['held', 'confirmed', 'cancelled', 'expired'], required: true },
+  holdExpiresAt: Date,
+  cancelledAt: Date,
+  amountPaise: { type: Number, required: true },
+  paymentStatus: { type: String, enum: ['unpaid', 'paid', 'refund_pending', 'refunded', 'refund_failed'], default: 'unpaid' },
+  visit: { type: String, enum: ['none', 'waiting', 'in_consultation', 'done'], default: 'none' },
+  queueDay: String,
+  tokenNo: Number,
+  requestId: { type: String, maxlength: 64 }
+}, opts)
+appt.index({ clinicId: 1, doctorId: 1, slotStart: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['held', 'confirmed'] }, slotStart: { $type: 'date' } } })
+appt.index({ clinicId: 1, requestId: 1 }, { unique: true, partialFilterExpression: { requestId: { $type: 'string' } } })
+appt.index({ clinicId: 1, patientId: 1, createdAt: -1 })
+appt.index({ clinicId: 1, createdAt: -1 })
+appt.index({ clinicId: 1, doctorId: 1, queueDay: 1, visit: 1, tokenNo: 1 })
+export const Appointment = model('Appointment', appt)
+
+const counter = new Schema({ clinicId: ref('Clinic'), doctorId: ref('Doctor'), queueDay: String, seq: Number })
+counter.index({ clinicId: 1, doctorId: 1, queueDay: 1 }, { unique: true })
+export const Counter = model('Counter', counter)
+
+export const initIndexes = () => Promise.all([Clinic, User, Doctor, AuditLog, Appointment, Counter].map((m) => m.init()))

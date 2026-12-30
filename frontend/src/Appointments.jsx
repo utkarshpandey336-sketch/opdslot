@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState } from 'react'
+
+const when = (d) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
+
+export default function Appointments({ api, List, role }) {
+  const [doctors, setDoctors] = useState([])
+  const [doctorId, setDoctorId] = useState('')
+  const [date, setDate] = useState('')
+  const [slots, setSlots] = useState()
+  const [error, setError] = useState('')
+  const [version, setVersion] = useState(0)
+  const ids = useRef({})
+  const desk = role === 'clinic_owner' || role === 'receptionist'
+  const idFor = (key) => (ids.current[key] ??= crypto.randomUUID())
+  useEffect(() => { api('/doctors?limit=50').then((d) => setDoctors(d.items)) }, [api])
+  useEffect(() => {
+    setSlots()
+    if (role === 'patient' && doctorId && date) api(`/doctors/${doctorId}/slots?date=${date}`).then((d) => setSlots(d.slots)).catch((e) => setError(e.message))
+  }, [api, role, doctorId, date, version])
+  const run = async (path, method, body) => {
+    setError('')
+    try { await api(path, method, body) } catch (e) { setError(e.message); return false } finally { setVersion((v) => v + 1) }
+    return true
+  }
+  const walkIn = async (e) => {
+    e.preventDefault()
+    const form = e.target
+    const patientName = form.patientName.value
+    const key = `${doctorId}:${patientName}`
+    if (await run('/appointments/walk-in', 'POST', { doctorId, patientName, requestId: idFor(key) })) {
+      delete ids.current[key]
+      form.reset()
+    }
+  }
+  return (
+    <>
+      {(desk || role === 'patient') && (
+        <form className="mt-6 flex flex-wrap items-center gap-2" onSubmit={walkIn}>
+          <select aria-label="Doctor" required value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className="rounded border p-2">
+            <option value="">Choose a doctor</option>
+            {doctors.map((d) => <option key={d._id} value={d._id}>{d.userId.name}</option>)}
+          </select>
+          {desk ? (
+            <><input name="patientName" required maxLength="80" placeholder="Walk-in name" aria-label="Walk-in name" className="rounded border p-2" /><button>Add walk-in</button></>
+          ) : <input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} className="rounded border p-2" />}
+        </form>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {slots?.map((s) => <button key={s} onClick={() => run('/appointments', 'POST', { doctorId, slotStart: s, requestId: idFor(doctorId + s) })}>{when(s)}</button>)}
+        {slots?.length === 0 && <p>No free slots on this date.</p>}
+      </div>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      <List key={version} title="Appointments" path="/appointments" empty="No appointments yet." render={(a) => (
+        <>
+          <span>{a.patientName}: {a.slotStart ? when(a.slotStart) : `walk-in token ${a.tokenNo}`} ({a.status}, {a.paymentStatus})</span>
+          <span className="flex gap-2">
+            {desk && a.status === 'held' && <button onClick={() => run(`/appointments/${a._id}/confirm`, 'PATCH')}>Confirm (pay at desk)</button>}
+            {role !== 'doctor' && ['held', 'confirmed'].includes(a.status) && <button onClick={() => run(`/appointments/${a._id}/cancel`, 'PATCH')}>Cancel</button>}
+          </span>
+        </>
+      )} />
+    </>
+  )
+}
