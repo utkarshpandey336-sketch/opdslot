@@ -56,7 +56,11 @@ check('no cookie gets 401', (await call(null, 'GET', '/api/doctors')).status, 40
 check('operator-injection login rejected', (await call(null, 'POST', '/api/auth/login', { email: { $ne: null }, password })).status, 400)
 
 // Appointment isolation, within a clinic and across clinics
-const other = await call(null, 'POST', '/api/auth/register', { name: 'Other', email: `p${Date.now()}@sunrise.demo`, password, clinicSlug: 'sunrise' })
+const other = await call(null, 'POST', '/api/auth/register', { name: 'Other', email: `p${Date.now()}@sunrise.demo`, password, clinicSlug: 'sunrise', role: 'clinic_owner', clinicId: bClinic })
+check('sign-up forces role patient', other.body.user.role, 'patient')
+check('sign-up ignores a spoofed clinicId', other.body.user.clinicId, aClinic)
+const selfId = (await call(aOwner, 'GET', '/api/me')).body.user.id
+check('owner cannot deactivate themselves', (await call(aOwner, 'PATCH', `/api/staff/${selfId}/deactivate`)).status, 400)
 const aDoc = (await call(aDoctor, 'GET', '/api/doctors')).body.items[0]
 const day = new Date(Date.now() + (30 + Math.random() * 300) * 86400000).toISOString().slice(0, 10)
 const booked = await call(aPatient, 'POST', '/api/appointments', { doctorId: aDoc._id, slotStart: `${day}T10:00:00+05:30` })

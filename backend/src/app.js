@@ -7,7 +7,7 @@ import validator from 'validator'
 import mongoose from 'mongoose'
 import { config } from './config.js'
 import { Clinic, User, Doctor, AuditLog } from './models.js'
-import { publish, closeUser, mountQueue } from './queue.js'
+import { once, publish, closeUser, mountQueue } from './queue.js'
 import { mountAnalytics } from './analytics.js'
 import { webhook, mountPayments } from './payments.js'
 import { mountAppointments } from './appointments.js'
@@ -134,7 +134,7 @@ api.post('/staff', owner, async (req, res) => {
   const body = req.body ?? {}
   const account = newAccount(body)
   const role = str(body.role, 'role')
-  if (!['receptionist', 'doctor'].includes(role)) throw new HttpError(400, 'Role must be receptionist or doctor')
+  if (!['clinic_owner', 'receptionist', 'doctor'].includes(role)) throw new HttpError(400, 'Invalid staff role')
   let profile
   if (role === 'doctor') {
     profile = { speciality: str(body.speciality, 'speciality'), feePaise: body.feePaise }
@@ -153,15 +153,20 @@ api.post('/staff', owner, async (req, res) => {
   res.status(201).json({ user: publicUser(user) })
 })
 api.patch('/staff/:id/deactivate', owner, async (req, res) => {
-  const filter = { _id: req.params.id, clinicId: req.clinicId, role: { $in: ['receptionist', 'doctor'] } }
-  const user = await User.findOneAndUpdate({ ...filter, active: true }, { active: false }, { returnDocument: 'after' })
-  if (user) {
-    await Doctor.updateOne({ userId: user._id, clinicId: req.clinicId }, { available: false })
-    closeUser(user._id)
-    await audit(req, 'user.deactivated', user._id, { role: user.role })
-  } else if (!(await User.exists(filter))) {
-    throw new HttpError(404, 'Staff member not found')
-  }
+  if (req.params.id.toLowerCase() === String(req.user._id)) throw new HttpError(400, 'You cannot deactivate yourself')
+  const filter = { _id: req.params.id, clinicId: req.clinicId, role: { $in: ['clinic_owner', 'receptionist', 'doctor'] } }
+  // Serialised per clinic so two owners cannot deactivate each other at once (single instance)
+  await once(`deactivate:${req.clinicId}`, async () => {
+    if (!(await User.exists({ _id: req.user._id, active: true }))) throw new HttpError(401, 'Please sign in')
+    const user = await User.findOneAndUpdate({ ...filter, active: true }, { active: false }, { returnDocument: 'after' })
+    if (user) {
+      await Doctor.updateOne({ userId: user._id, clinicId: req.clinicId }, { available: false })
+      closeUser(user._id)
+      await audit(req, 'user.deactivated', user._id, { role: user.role })
+    } else if (!(await User.exists(filter))) {
+      throw new HttpError(404, 'Staff member not found')
+    }
+  })
   res.json({ active: false })
 })
 

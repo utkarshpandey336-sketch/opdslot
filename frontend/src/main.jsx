@@ -1,6 +1,9 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import Queue from './Queue.jsx'
+import Appointments from './Appointments.jsx'
+import { Overview, Team } from './Owner.jsx'
 
 async function api(path, method = 'GET', body) {
   const res = await fetch(`/api${path}`, {
@@ -20,13 +23,14 @@ function List({ title, path, render, empty }) {
   const load = useCallback(() => api(`${path}?page=${page}&limit=10`).then(setData).catch((e) => setError(e.message)), [path, page])
   useEffect(() => { load() }, [load])
   return (
-    <section className="mt-8">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      <ul className="divide-y divide-slate-200">
-        {data?.items.map((item) => <li key={item._id || item.id} className="flex items-center justify-between gap-3 py-2">{render(item, load, setError)}</li>)}
+    <section className="card mb-4">
+      <h2>{title}</h2>
+      {error && <p role="alert" className="error">{error}</p>}
+      <ul >
+        {data?.items.map((item) => <li key={item._id || item.id} className="row">{render(item, load, setError)}</li>)}
       </ul>
-      {data?.total === 0 && <p>{empty}</p>}
+      {!data && !error && <p className="muted">Loading…</p>}
+      {data?.total === 0 && <p className="muted">{empty}</p>}
       {data?.total > data?.limit && (
         <div className="mt-2 flex gap-2">
           {page > 1 && <button onClick={() => setPage(page - 1)}>Previous</button>}
@@ -37,49 +41,54 @@ function List({ title, path, render, empty }) {
   )
 }
 
-import Appointments from './Appointments.jsx'
-
-import Queue from './Queue.jsx'
+const TABS = {
+  clinic_owner: ['Overview', 'Queue', 'Appointments', 'Team', 'Audit log'],
+  receptionist: ['Queue', 'Appointments', 'Doctors'],
+  doctor: ['Queue', 'Appointments', 'Doctors'],
+  patient: ['Appointments', 'Queue']
+}
 
 function Dashboard({ me, onLogout }) {
-  const { role, name } = me.user
-  const doctorRow = (d, reload, setError) => (
+  const { role, name, id } = me.user
+  const [tab, setTab] = useState(TABS[role][0])
+  const doctors = <List title="Doctors" path="/doctors" empty="No doctors yet." render={(d, reload, setError) => (
     <>
-      <span>{d.userId.name}, {d.speciality}: {d.available ? 'available' : 'unavailable'}</span>
-      {role !== 'patient' && (
+      <span>{d.userId.name}, {d.speciality} <span className={`badge ${d.available ? 'good' : 'warn'}`}>{d.available ? 'Available' : 'Unavailable'}</span></span>
+      {(role !== 'doctor' || d.userId._id === id) && (
         <button onClick={() => api(`/doctors/${d._id}/availability`, 'PATCH', { available: !d.available }).then(reload).catch((e) => setError(e.message))}>
           Mark {d.available ? 'unavailable' : 'available'}
         </button>
       )}
     </>
-  )
+  )} />
   return (
-    <>
-      <header className="flex items-center justify-between border-b-4 border-teal-800 pb-3">
-        <div>
-          <h1 className="text-2xl font-bold">{me.clinic.name}</h1>
-          <p>{name} ({role.replace('clinic_', '')})</p>
+    <div className="min-h-screen">
+      <header className="bg-teal-900 text-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 p-4">
+          <div><h1 className="text-lg font-bold">OPDSlot · {me.clinic.name}</h1><p className="text-sm text-teal-100">{name}, {role.replace('clinic_', '')}</p></div>
+          <button onClick={onLogout}>Sign out</button>
         </div>
-        <button onClick={onLogout}>Sign out</button>
+        <nav className="mx-auto flex max-w-5xl gap-2 overflow-x-auto px-4 pb-3">
+          {TABS[role].map((t) => <button key={t} aria-current={t === tab ? 'page' : undefined} className={`whitespace-nowrap ${t === tab ? 'bg-teal-100' : ''}`} onClick={() => setTab(t)}>{t}</button>)}
+        </nav>
       </header>
-      <Queue api={api} role={role} />
-      <Appointments api={api} List={List} role={role} />
-      <List title="Doctors" path="/doctors" render={doctorRow} empty="No doctors yet." />
-      {role === 'clinic_owner' && (
-        <>
-          <List title="Staff" path="/staff" empty="No staff yet."
-            render={(u) => <span>{u.name}, {u.email}{!u.active && ' (deactivated)'}</span>} />
-          <List title="Audit log" path="/audit" empty="No changes recorded yet. Reload after making one."
-            render={(l) => <><span>{l.actorId?.name ?? 'System'}: {l.action}</span><time>{new Date(l.createdAt).toLocaleString('en-IN')}</time></>} />
-        </>
-      )}
-    </>
+      <main className="mx-auto max-w-5xl p-4">
+        {tab === 'Overview' && <Overview api={api} />}
+        {tab === 'Queue' && <Queue api={api} role={role} />}
+        {tab === 'Appointments' && <Appointments api={api} List={List} role={role} />}
+        {tab === 'Doctors' && doctors}
+        {tab === 'Team' && <><Team api={api} List={List} me={me.user} />{doctors}</>}
+        {tab === 'Audit log' && <List title="Audit log" path="/audit" empty="No changes recorded yet."
+          render={(l) => <><span>{l.actorId?.name ?? 'System'} <span className="badge">{l.action}</span></span><time className="muted">{new Date(l.createdAt).toLocaleString('en-IN')}</time></>} />}
+      </main>
+    </div>
   )
 }
 
 function App() {
   const [me, setMe] = useState(null)
   const [demo, setDemo] = useState(false)
+  const [signup, setSignup] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const refresh = () => api('/me').then(setMe)
@@ -93,27 +102,27 @@ function App() {
     catch (e) { setError(e.message) }
     setBusy(false)
   }
-  const logout = () => api('/auth/logout', 'POST').then(() => setMe(null))
+  const logout = () => api('/auth/logout', 'POST').then(() => setMe(null)).catch((e) => setError(e.message))
+  if (me) return <Dashboard key={me.user.id} me={me} onLogout={logout} />
   return (
-    <main className="mx-auto max-w-2xl p-5">
-      {me ? <Dashboard me={me} onLogout={logout} /> : (
-        <>
-          <h1 className="text-3xl font-bold text-teal-900">OPDSlot</h1>
-          <p className="mt-1">Clinic bookings and the OPD queue.</p>
-          <form className="mt-6 flex max-w-sm flex-col gap-2" onSubmit={(e) => { e.preventDefault(); signIn('/auth/login', Object.fromEntries(new FormData(e.target))) }}>
-            <input name="email" type="email" required placeholder="Email" aria-label="Email" className="rounded border p-2" />
-            <input name="password" type="password" required placeholder="Password" aria-label="Password" className="rounded border p-2" />
-            <button disabled={busy}>Sign in</button>
-          </form>
-          {demo && (
-            <div className="mt-6 flex flex-wrap gap-2">
-              {[['clinic_owner', 'owner'], ['receptionist', 'receptionist'], ['doctor', 'doctor'], ['patient', 'patient']].map(([role, label]) => (
-                <button key={role} disabled={busy} onClick={() => signIn('/auth/demo', { role })}>Try as {label}</button>
-              ))}
-            </div>
-          )}
-          {error && <p role="alert" className="mt-3 text-red-700">{error}</p>}
-        </>
+    <main className="mx-auto max-w-sm p-4 pt-12">
+      <h1 className="text-3xl font-bold text-teal-900">OPDSlot</h1>
+      <p className="muted mb-4">Clinic bookings and the live OPD queue.</p>
+      <form className="card flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); signIn(signup ? '/auth/register' : '/auth/login', Object.fromEntries(new FormData(e.target))) }}>
+        <h2>{signup ? 'Patient sign up' : 'Sign in'}</h2>
+        {signup && <><input name="name" required placeholder="Your name" aria-label="Your name" /><input name="clinicSlug" required placeholder="Clinic code, e.g. sunrise" aria-label="Clinic code" /></>}
+        <input name="email" type="email" required placeholder="Email" aria-label="Email" />
+        <input name="password" type="password" required minLength={signup ? 8 : undefined} placeholder="Password" aria-label="Password" />
+        <button disabled={busy}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}</button>
+        <button type="button" className="border-transparent" onClick={() => { setSignup(!signup); setError('') }}>{signup ? 'I already have an account' : 'New patient? Sign up'}</button>
+      </form>
+      {error && <p role="alert" className="error mt-3">{error}</p>}
+      {demo && (
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          {[['clinic_owner', 'owner'], ['receptionist', 'receptionist'], ['doctor', 'doctor'], ['patient', 'patient']].map(([role, label]) => (
+            <button key={role} disabled={busy} onClick={() => signIn('/auth/demo', { role })}>Try as {label}</button>
+          ))}
+        </div>
       )}
     </main>
   )

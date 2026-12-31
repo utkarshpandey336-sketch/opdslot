@@ -52,8 +52,7 @@ export function mountAppointments(api, { paginate, audit, str }) {
     }
     const taken = await Appointment.find({
       clinicId: req.clinicId, doctorId: doctor._id, slotStart: { $in: all },
-      $or: [{ status: 'confirmed' }, { slotEnd: new Date(slotStart.getTime() + doctor.slotMinutes * 60000),
-        status: 'held', holdExpiresAt: { $gt: new Date() } }]
+      $or: [{ status: 'confirmed' }, { status: 'held', holdExpiresAt: { $gt: new Date() } }]
     }).select('slotStart')
     const busy = new Set(taken.map((a) => a.slotStart.getTime()))
     res.json({ slots: all.filter((s) => s > new Date() && !busy.has(s.getTime())) })

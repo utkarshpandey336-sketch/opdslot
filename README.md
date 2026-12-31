@@ -1,10 +1,53 @@
 # OPDSlot
-Multi-tenant clinic and live OPD queue (Phases 1-2: auth, tenancy, audit log, slot holds, walk-ins).
 
-Run: `docker compose up --build`, then open http://localhost:5173 and pick a demo role.
+Multi-tenant clinic booking and live OPD queue. Node.js, Express 5, MongoDB 8 with Mongoose 9, React (Vite, Tailwind), Docker Compose.
 
-Verify: `docker compose up --build -d --wait`, then `docker compose exec backend npm run verify:tenant` and `npm run verify:slot` the same way.
+## Architecture
 
-`npm run verify:payment` checks webhooks and refunds (mock mode).
+```mermaid
+flowchart LR
+  B[React app] -->|REST with HttpOnly cookie| V[Vite proxy]
+  V --> A[Express API]
+  A -->|SSE queue-changed| B
+  R[Razorpay or mock] -->|signed webhook| A
+  A -->|orders and refunds| R
+  A --> M[(MongoDB)]
+```
 
-Razorpay Test Mode: put the three keys and `PAYMENTS_MODE=razorpay` in `.env`, enable auto-capture, and point a test webhook (through a tunnel) at `/api/payments/webhook` for `payment.captured`, `refund.processed` and `refund.failed`.
+## Engineering highlights
+- **Tenant isolation:** `clinicId` comes only from the signed-in user. Other clinics’ records return 404.
+- **Slot locking:** a partial unique index allows one active booking per slot. Holds last 10 minutes, at most 2 per patient. Hours and queue days use the clinic timezone.
+- **Payments:** signature check on the raw body, event deduplication, conditional state changes and idempotent refunds. A cancelled or expired booking is never revived.
+- **Live queue:** SSE says when to refetch, so reconnects recover from the database. ETA uses a rolling average plus announced delay.
+
+## Verification
+| Command | Checks |
+|---|---|
+| `verify:tenant` | 38/38 |
+| `verify:slot` | 23/23 |
+| `verify:payment` | 31/31 |
+| `verify:queue` | 36/36 |
+| **Total** | **128/128** |
+
+## Quick start
+```bash
+docker compose up --build -d --wait
+docker compose exec backend npm run verify:tenant   # also verify:slot, verify:payment, verify:queue
+```
+Open http://localhost:5173. Demo buttons sign in to the Sunrise clinic. Or use `owner@`, `reception@`, `doctor@` or `patient@` followed by `sunrise.demo`, password `Demo@12345`. Patient sign-up uses clinic code `sunrise` or `lakeview`. These are local demo credentials, not for deployment.
+
+Razorpay Test Mode: set `PAYMENTS_MODE=razorpay` and the three keys in `.env`, enable auto-capture, and send `payment.captured`, `refund.processed` and `refund.failed` through a tunnel to `/api/payments/webhook`.
+
+## Honest scope and trade-offs
+- The SSE connection map and the walk-in, check-in and staff-deactivation locks are in memory. More than one replica needs shared pub/sub (for example Redis) and distributed locks.
+- Verified with `PAYMENTS_MODE=mock` only. Live Razorpay Test Mode has not been run with real keys.
+- Fixed 09:00–17:00 IST hours, with no recurring schedule templates.
+- Cash stays in `dueDesk` (there is no “Mark cash received”), and unpaid walk-ins are included.
+- A wrong amount or currency logs `payment.amount_mismatch` and needs a manual refund. A failed cancel-time refund stays `refund_pending` until the desk clicks “Retry refund”.
+- Deactivation closes open streams at once. An expired JWT takes effect on reconnect.
+- The queue shows at most 50 doctors and 200 bookings per doctor, without pagination. Average wait covers scheduled bookings only.
+- Audit entries are written after each change, not in the same transaction.
+
+## Screenshots
+To be added: login and sign-up, patient ETA, reception board, doctor view, owner overview, audit log.
+<!-- After adding the files: ![Reception queue](screenshots/reception-queue.png) -->
