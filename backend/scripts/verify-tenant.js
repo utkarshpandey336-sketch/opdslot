@@ -73,6 +73,12 @@ check("B owner cannot confirm it", (await call(bOwner, 'PATCH', `${appt}/confirm
 check('B list does not include it', (await call(bOwner, 'GET', '/api/appointments?limit=50')).body.items.some((x) => x._id === booked.body._id), false)
 check('owning patient can cancel', (await call(aPatient, 'PATCH', `${appt}/cancel`)).status, 200)
 
+const pub = await call(null, 'GET', '/api/public/clinics/lakeview/doctors')
+check('public directory needs no login', pub.status, 200)
+check('public directory exposes no private fields', /@|userId|clinicId|passwordHash/.test(JSON.stringify([pub.body, (await call(null, 'GET', '/api/public/clinics')).body])), false)
+check("A patient cannot list B's slots", (await call(aPatient, 'GET', `/api/doctors/${bDoctor}/slots?date=${day}`)).status, 404)
+check("A patient cannot book B's doctor", (await call(aPatient, 'POST', '/api/appointments', { doctorId: bDoctor, slotStart: `${day}T11:00:00+05:30` })).status, 404)
+
 // Allowed mutations, each carrying a spoofed clinicId
 const email = `temp-${Date.now()}@sunrise.demo`
 const account = { name: 'Temp Desk', email, password, role: 'receptionist', clinicId: bClinic }

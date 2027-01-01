@@ -93,6 +93,31 @@ app.post('/api/auth/demo', limit, async (req, res) => {
 
 app.post('/api/auth/logout', (req, res) => { signOut(res); res.status(204).end() })
 
+// Public, read-only directory: every field is picked by name
+const header = (c) => ({ slug: c.slug, name: c.name, city: c.city, address: c.address, tagline: c.tagline, hoursLabel: c.hoursLabel, accentColor: c.accentColor })
+async function directory(clinicId) {
+  const doctors = await Doctor.find({ clinicId }).sort({ createdAt: 1, _id: 1 }).limit(50).populate({ path: 'userId', select: 'name active' })
+  return doctors.filter((d) => d.userId?.active).map((d) => ({
+    _id: d._id, name: d.userId.name, specialty: d.specialty || d.speciality, qualification: d.qualification,
+    experienceYears: d.experienceYears, bio: d.bio, room: d.room, photoUrl: d.photoUrl,
+    consultationFeePaise: d.feePaise, slotMinutes: d.slotMinutes, available: d.available
+  }))
+}
+app.get('/api/public/clinics', async (req, res) => {
+  const clinics = await Clinic.find().sort({ createdAt: 1, _id: 1 }).limit(50)
+  res.json({ items: await Promise.all(clinics.map(async (c) => {
+    const list = await directory(c._id)
+    const fees = list.map((d) => d.consultationFeePaise)
+    return { ...header(c), doctorCount: list.length, specialties: [...new Set(list.map((d) => d.specialty))],
+      feeMinPaise: fees.length ? Math.min(...fees) : null, feeMaxPaise: fees.length ? Math.max(...fees) : null }
+  })) })
+})
+app.get('/api/public/clinics/:slug/doctors', async (req, res) => {
+  const clinic = await Clinic.findOne({ slug: String(req.params.slug).toLowerCase() })
+  if (!clinic) throw new HttpError(404, 'Clinic not found')
+  res.json({ clinic: header(clinic), items: await directory(clinic._id) })
+})
+
 const api = express.Router()
 api.use(requireAuth, requireTenant)
 const owner = requireRole('clinic_owner')
