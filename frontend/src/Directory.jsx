@@ -447,7 +447,7 @@ export function Clinic({ api, slug, signedIn, initialDoctor, initialSpecialty = 
         })}
       </div>
 
-      {/* Prescripto-style Doctor Card Grid */}
+      {/* Doctor Card Grid */}
       {filteredDoctors.length === 0 ? (
         <div className="card text-center">
           <p className="font-medium text-slate-700">No doctors match your search.</p>
@@ -559,7 +559,7 @@ function Booking({ api, doctor, clinic, signedIn, onBook, onBooked }) {
 
   return (
     <div className="space-y-6">
-      {/* Prescripto-style Doctor Profile Split */}
+      {/* Doctor Profile Split */}
       <div className="grid gap-5 md:grid-cols-[260px_1fr]">
         <div className="group h-64 overflow-hidden rounded-3xl border border-brand-border/80 shadow-sm md:h-auto md:min-h-[260px]">
           <Avatar name={doctor.name} photoUrl={doctor.photoUrl} variant="portrait" />
@@ -619,7 +619,7 @@ function Booking({ api, doctor, clinic, signedIn, onBook, onBooked }) {
           </label>
         </div>
 
-        {/* Prescripto tall rounded 7-day pills */}
+        {/* Tall rounded 7-day slot pills */}
         <div className="no-scrollbar my-5 flex gap-2.5 overflow-x-auto pb-1">
           {days.map((d) => {
             const dt = new Date(d)
