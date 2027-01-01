@@ -32,6 +32,8 @@ const logs = (action, targetId) => AuditLog.countDocuments({ clinicId: clinic._i
 const expire = (id) => Appointment.updateOne({ _id: id }, { holdExpiresAt: new Date(Date.now() - 1000) })
 
 try {
+  const listed = await fetch(`${API}/api/doctors/${doctor._id}/slots?date=${tomorrow}`, { headers: { cookie: cookie(users[0]) } })
+  check('slots route lists free slots', [listed.status, (await listed.json()).slots?.includes(slot(600))], [200, true])
   const ids = users.slice(0, 50).map(() => randomUUID())
   const results = await Promise.all(ids.map((id, i) => book(users[i], id)))
   check('50 parallel requests: one 201', results.filter((r) => r.status === 201).length, 1)

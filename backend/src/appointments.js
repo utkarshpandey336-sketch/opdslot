@@ -85,6 +85,7 @@ export function mountAppointments(api, { paginate, audit, str }) {
     for (const holdNo of [1, 2]) {
       result = await insert(req, {
         ...want, holdNo, patientId: req.user._id, patientName: req.user.name, queueDay: day,
+        slotEnd: new Date(slotStart.getTime() + doctor.slotMinutes * 60000),
         status: 'held', holdExpiresAt: new Date(Date.now() + HOLD_MS), amountPaise: doctor.feePaise
       })
       if (result) break

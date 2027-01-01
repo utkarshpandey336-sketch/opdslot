@@ -9,7 +9,12 @@ export const ROLES = ['clinic_owner', 'receptionist', 'doctor', 'patient']
 export const Clinic = model('Clinic', new Schema({
   name: text,
   slug: { ...text, lowercase: true, unique: true },
-  timezone: { type: String, default: 'Asia/Kolkata' }
+  timezone: { type: String, default: 'Asia/Kolkata' },
+  city: String,
+  address: String,
+  tagline: String,
+  hoursLabel: { type: String, default: '09:00 – 17:00 IST' },
+  accentColor: String
 }, opts))
 
 const user = new Schema({
@@ -27,6 +32,12 @@ const doctor = new Schema({
   clinicId: ref('Clinic'),
   userId: { ...ref('User'), unique: true },
   speciality: text,
+  specialty: String,
+  qualification: String,
+  experienceYears: Number,
+  bio: String,
+  room: String,
+  photoUrl: { type: String, default: '' },
   feePaise: { type: Number, required: true, min: 0, validate: Number.isInteger },
   slotMinutes: { type: Number, default: 15, min: 5 },
   available: { type: Boolean, default: true },

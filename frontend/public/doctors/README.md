@@ -1,0 +1,1 @@
+Put royalty-free portraits here (.jpg or .png), then add the path (e.g. /doctors/ananya.jpg) as the 6th value in that doctor’s row in backend/src/seed.js and restart. Without one, a monogram avatar shows.
